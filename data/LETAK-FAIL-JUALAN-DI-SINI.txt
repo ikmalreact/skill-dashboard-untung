@@ -1,0 +1,1 @@
+Letak fail jualan dan iklan (CSV atau Excel) dalam folder ni.
