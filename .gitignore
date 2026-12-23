@@ -1,0 +1,7 @@
+# Nombor kedai tak patut naik ke GitHub
+data/*
+!data/LETAK-FAIL-JUALAN-DI-SINI.txt
+siap/
+kedai.json
+.DS_Store
+__pycache__/
