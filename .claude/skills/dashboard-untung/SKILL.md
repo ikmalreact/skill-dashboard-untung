@@ -28,9 +28,9 @@ Then run `ALAT sedia`. It ends with `SEDIA` and makes the folders `data/` and `s
    - for each place they sell: the fee in % of sales, postage per order that **the seller** pays, and packaging per order. If they only say "pos RM8", ask who pays it: "RM8 tu kau yang bayar, atau pembeli?" Paid by the buyer on top of the price means 0.
    - cost of one unit for each product (or a cost column in the file)
    - ads, and fixed costs per month such as rent, salary and apps
-   - the sales total they see in their seller app for one month, to check against yours
+   - for each place, the sales total their seller app shows for one month, to check against yours
 4. **Write `kedai.json`** in the working folder (fields below).
-5. **Run `ALAT bina kedai.json`.** Read what it prints. `MASALAH` means it stopped: fix the cause and run it again. `PERHATIAN` means some lines were left out: tell the user the line, the column and what is written there, and ask what it should be. They correct their own file, or say to leave it out; then run `bina` again. Compare the sales total with the total the user gave you. It makes `siap/Dashboard Untung.gs` and copies it to the clipboard.
+5. **Run `ALAT bina kedai.json`.** Read what it prints. `MASALAH` means it stopped: fix the cause and run it again. `PERHATIAN` needs an answer from the user. Lines left out: tell them the line, the column and what is written there, and ask what it should be. They correct their own file (then run `bina` again) or say to leave it out. Sales maybe counted twice: see **One amount for the whole order** below. Then compare the sales of one place in one month with what the seller app shows. If they differ, find out why before going on. It makes `siap/Dashboard Untung.gs` and copies it to the clipboard.
 6. **Guide the user to paste it**, one step per line, and wait for them:
    1. Open `sheets.new` in the browser, signed in to their own Google account.
    2. Menu **Extensions**, then **Apps Script**. A new tab opens.
@@ -57,11 +57,13 @@ Then run `ALAT sedia`. It ends with `SEDIA` and makes the folders `data/` and `s
 - `fi_persen`: write 8.5 for 8.5%. At most 8 places and 200 products.
 - `fail`: the values are the column names exactly as `tengok` shows them. Only `fail`, `tarikh`, a place and `jualan` (or `iklan`) are required. Others you can use: `unit`, `produk`, `order_id`, `abaikan` (column name and the values to leave out), `kos` (total cost of the line), `iklan`, `tempat_lajur` (a column with the place, instead of `tempat`), `satu_baris_satu_order` (true when there is no order ID and each line is one order; ask first, because an order split over two lines would be charged postage twice), `helaian` (Excel sheet name), `baris_tajuk` (header row, if it guessed wrong), `susunan_tarikh` ("dmy" or "mdy").
 - `jualan` must be what the customer paid for the goods, before the platform takes its fees. If the file shows the payout after fees, the fee is already gone: set `fi_persen` to 0 and tell the user.
-- Use the goods subtotal if the file has one. If the only total includes postage paid by the buyer, tell the user, and put what the courier charges in `pos_seorder`.
+- **One amount for the whole order.** Some exports have one line per item but repeat the total of the whole order on each line, so adding the lines counts the sale twice. Use the column with the subtotal of each item, if there is one (often called something like "SKU Subtotal" or "Product Subtotal"). If there is only an order total, ask the user to check one order with two items. If the amount is for the whole order, add `"jualan_seorder": true` (needs `order_id`): it counts the amount once and shares it over the items by quantity.
+- Can't tell if the amount includes postage paid by the buyer? Ask. If it does, put what the courier charges in `pos_seorder`.
 - A cost column in the file: ask if it is for one unit or for the whole line. For one unit, leave `kos` out and write the cost in `produk`. An empty cost cell uses `kos_seunit`.
-- **Cancelled and refunded.** Put cancelled and unpaid orders in `abaikan`. For refunds, look at the totals `tengok` gives for that status. Negative amount: keep it, it takes the sale back (and the goods cost, if the unit is negative too). Positive amount: the sale did not happen, so add that status to `abaikan`. Not sure, or only part was refunded: ask the user.
-- An ads file is its own entry in `fail`, with `iklan` and no `jualan`.
+- **Cancelled and refunded.** Put cancelled and unpaid orders in `abaikan`. For refunds, look at the totals `tengok` gives for that status. Negative amount: keep it, it takes the sale and its fee back, and the goods cost if the unit is negative too. Ask if the item really came back; if not, add `"barang_balik": false` to that file, so the cost stays. Positive amount: the sale did not happen, so add that status to `abaikan`. Not sure, or only part was refunded: ask the user.
+- An ads file is its own entry in `fail`, with `iklan` and no `jualan`. It needs a place too: the place the ads send people to. Ads for several places, such as Meta: ask, or make a place called "Iklan umum" with fee, postage and packaging 0.
 - `baris` is for numbers the user told you in chat. Leave it out if there is a file.
+- `"contoh": true` next to `kedai` marks made-up numbers: the title then says "data contoh".
 
 ## Adding a new month later
 

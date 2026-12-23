@@ -95,13 +95,18 @@ def contoh_nilai(beza, terisi):
     had = 20 if len(beza) <= 20 and len(beza) < terisi else 5
     return (" | ".join(x[:40] for x in beza[:had]) or "(kosong)") + (f" | ... {len(beza) - had} lagi" if len(beza) > had else "")
 
+def baris_jumlah(r):
+    """Baris 'Total' atau 'Jumlah' di hujung fail, bukan jualan."""
+    return bool(re.match(r"\s*(total|jumlah|grand)", " ".join(str(x) for x in r if x not in (None, "")), re.I))
+
 def tengok(fail, lajur=None):
     tajuk, baris = baca(fail)
     if lajur is not None:
         if lajur not in tajuk: mati(f'lajur "{lajur}" tak ada. Lajur yang ada: {", ".join(tajuk)}')
         if SULIT.search(lajur) and not PRODUK.search(lajur): mati(f'lajur "{lajur}" disorok, maklumat pelanggan.')
         n = tajuk.index(lajur); kump = OrderedDict()
-        for _, r in baris: kump.setdefault("(kosong)" if r[n] in (None, "") else str(r[n]).strip(), []).append(r)
+        for _, r in baris:
+            if not baris_jumlah(r): kump.setdefault("(kosong)" if r[n] in (None, "") else str(r[n]).strip(), []).append(r)
         print(f"{fail}, lajur {lajur}: {len(kump)} nilai")
         for nilai, rs in list(kump.items())[:60]:
             jum = []
@@ -121,6 +126,21 @@ def tengok(fail, lajur=None):
         v = [str(r[i]).strip() for _, r in baris if r[i] not in (None, "")]
         beza = list(OrderedDict.fromkeys(v)); sorok = SULIT.search(t) and not PRODUK.search(t)
         print(f"- {t}: " + ("(disorok, maklumat pelanggan)" if sorok else contoh_nilai(beza, len(v)) + f"   [{len(v)} terisi, {len(beza)} berbeza]"))
+
+def jumlah_order(bersih, lo):
+    """Order yang ada lebih satu baris, dan jualannya sama pada setiap baris: mungkin jumlah order yang diulang."""
+    ikut = OrderedDict()
+    for x in bersih:
+        if x[1][lo] not in (None, "") and (x[4] or 0) > 0: ikut.setdefault(str(x[1][lo]).strip(), []).append(x)
+    return [a for a in ikut.values() if len(a) > 1 and len({x[4] for x in a}) == 1]
+
+def agih(ahli):
+    """Kira jumlah order sekali, bahagi ikut unit. Baki sen masuk baris terakhir supaya jumlahnya tepat."""
+    penuh = ahli[0][4]; berat = [max(x[3] or 0, 0) for x in ahli]
+    if not sum(berat): berat = [1] * len(ahli)
+    baki = penuh
+    for x, b in list(zip(ahli, berat))[:-1]: x[4] = sen(penuh * b / sum(berat)); baki -= x[4]
+    ahli[-1][4] = sen(baki)
 
 def kumpul(c):
     """Semua fail jadi baris harian: tarikh + tempat + produk. Nama pelanggan tak pernah dibawa."""
@@ -142,16 +162,23 @@ def kumpul(c):
         if lj is None and li is None: mati(f'{f["fail"]}: isi "jualan" atau "iklan".')
         abai = [(tajuk.index(k) if k in tajuk else mati(f'{f["fail"]}: lajur "{k}" dalam "abaikan" tak ada.'), {str(x).strip().lower() for x in v}) for k, v in f.get("abaikan", {}).items()]
         sus = f.get("susunan_tarikh") or susunan([r[lt] for _, r in baris], f["fail"])
-        guna, buang, bukan, rosak, jum = 0, 0, 0, [], 0.0
+        guna, buang, bukan, rosak, jum, bersih = 0, 0, 0, [], 0.0, []
         for no, r in baris:
             if any(str(r[i]).strip().lower() in v for i, v in abai): buang += 1; continue
-            if r[lt] in (None, "") or re.match(r"\s*(total|jumlah|grand)", " ".join(str(x) for x in r if x not in (None, "")), re.I): bukan += 1; continue
+            if r[lt] in (None, "") or baris_jumlah(r): bukan += 1; continue
             di = lt
             try:
                 t = tarikh(r[lt], sus); angka = []
                 for di in (lu, lj, lk, li): angka.append(None if di is None else nombor(r[di]))
                 unit, jual, kos, ikl = angka
             except ValueError as e: rosak.append(f"baris {no}, lajur {tajuk[di]}: tak faham \"{e}\""); continue
+            if f.get("barang_balik") is False and (jual or 0) < 0: unit = kos = 0.0
+            bersih.append([no, r, t, unit, jual, kos, ikl])
+        ulang = jumlah_order(bersih, lo) if lo is not None and lj is not None else []
+        if f.get("jualan_seorder"):
+            if lo is None: mati(f'{f["fail"]}: "jualan_seorder" perlukan "order_id".')
+            for ahli in ulang: agih(ahli)
+        for no, r, t, unit, jual, kos, ikl in bersih:
             tj = str(r[ltj]).strip() if ltj is not None else f["tempat"]; pr = str(r[lp]).strip() if lp is not None and r[lp] not in (None, "") else ""
             order = None
             if lo is not None and r[lo] not in (None, ""):
@@ -160,6 +187,10 @@ def kumpul(c):
             elif f.get("satu_baris_satu_order") and (jual or 0) > 0: order = 1
             tambah(t, tj, pr, unit, order, jual, kos, abs(ikl) if ikl is not None else None); guna += 1; jum += jual or 0
         laporan.append(f'{f["fail"]}: {guna} baris diguna, {buang} diabaikan ikut "abaikan", {bukan} baris jumlah atau tanpa tarikh dilangkau, jualan {rm(jum)}, tarikh dibaca {"hari dulu" if sus == "dmy" else "bulan dulu"}')
+        if f.get("jualan_seorder"): laporan.append(f"  {len(ulang)} order lebih satu baris: jualan dikira sekali seorder, dibahagi ikut unit")
+        elif ulang:
+            lebih = sum(a[0][4] * (len(a) - 1) for a in ulang); a = ulang[0]
+            laporan.append(f'  PERHATIAN mungkin terkira dua kali: {len(ulang)} order ada lebih satu baris dengan jualan yang sama pada setiap baris (contoh baris {", ".join(str(x[0]) for x in a[:4])}: {rm(a[0][4])}). Kalau {rm(a[0][4])} tu jumlah satu order, jualan terlebih {rm(lebih)}.')
         if rosak: laporan.append(f"  PERHATIAN {len(rosak)} baris ditinggalkan: " + "; ".join(rosak[:5]) + (" ..." if len(rosak) > 5 else ""))
     for b in c.get("baris", []): tambah(tarikh(b["tarikh"], "dmy"), b["tempat"], b.get("produk", ""), b.get("unit"), b.get("order"), b.get("jualan"), b.get("kos"), b.get("iklan"))
     return [[k[0], k[1], k[2], *v] for k, v in sorted(kum.items(), key=lambda x: x[0][:3])], laporan
@@ -168,11 +199,12 @@ def jumlah(c, baris):
     """Kiraan kedua, berasingan dari formula Google Sheet, supaya dua-dua boleh dibandingkan."""
     tj = {x["nama"].lower(): x for x in c["tempat_jual"]}; pr = {x["nama"].lower(): x.get("kos_seunit") for x in c.get("produk", [])}; bln = OrderedDict()
     for t, tempat, p, unit, order, jual, kos, ikl in baris:
-        b = bln.setdefault(t.strftime("%Y-%m"), dict(jual=0, kos=0, iklan=0, posfi=0, order=0, kurang=0)); x = tj.get(tempat.lower()); ada = True
+        b = bln.setdefault(t.strftime("%Y-%m"), dict(jual=0, kos=0, iklan=0, posfi=0, order=0, kurang=0, ikut=OrderedDict())); x = tj.get(tempat.lower()); ada = True
         if kos is None and unit is not None and pr.get(p.lower()) is not None: kos = sen(unit * pr[p.lower()])
         if x is None or any(x.get(k) is None for k in ("fi_persen", "pos_seorder", "bungkus_seorder")): ada = False
         if (jual or 0) != 0 and kos is None: ada = False
         if x: b["posfi"] += sen((jual or 0) * (x.get("fi_persen") or 0) / 100 + (order or 0) * ((x.get("pos_seorder") or 0) + (x.get("bungkus_seorder") or 0)))
+        if jual: b["ikut"][tempat] = b["ikut"].get(tempat, 0) + jual
         b["jual"] += jual or 0; b["kos"] += kos or 0; b["iklan"] += ikl or 0; b["order"] += order or 0; b["kurang"] += not ada
     return bln
 
@@ -214,6 +246,7 @@ def bina(f):
     for b, x in jumlah(c, baris).items():
         u = x["jual"] - x["kos"] - x["iklan"] - x["posfi"] - tetap
         print(f'- {b}: jualan {rm(x["jual"])}, kos barang {rm(x["kos"])}, iklan {rm(x["iklan"])}, pos dan fi {rm(x["posfi"])}, untung {rm(u)}, order {x["order"]:.0f}' + (f', {x["kurang"]} baris BELUM LENGKAP' if x["kurang"] else ""))
+        if len(x["ikut"]) > 1: print("    jualan ikut tempat: " + ", ".join(f"{k} {rm(v)}" for k, v in x["ikut"].items()))
     tiada = [x["nama"] for x in produk if x.get("kos_seunit") is None]; guna_unit = {r[2].lower() for r in baris if r[6] is None and (r[5] or 0) != 0}
     tiada = [x for x in tiada if x.lower() in guna_unit]
     if tiada: print(f"\nKOS SEUNIT BELUM ADA untuk {len(tiada)} produk: " + ", ".join(tiada[:15]) + (" ..." if len(tiada) > 15 else ""))
